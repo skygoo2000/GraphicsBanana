@@ -16,21 +16,32 @@ class GenerationError(Exception):
     pass
 
 
-def generate(kind, mime, image, key):
+def generate(kind, mime, image, key, original=None):
     instruction = PROMPTS[kind]
     image_format = {"type": "image", "mime_type": "image/png", "image_size": "2K"}
+    image_part = {"type": "image", "mime_type": mime, "data": base64.b64encode(image).decode("ascii")}
+    parts = [image_part]
     if kind == "view":
+        if not original:
+            raise GenerationError("Generating a new view requires the original photo.")
+        original_mime, original_image = original
+        parts = [
+            {"type": "text", "text": "Image 1: warped render from the target camera."},
+            image_part,
+            {"type": "text", "text": "Image 2: original photo, appearance reference."},
+            {"type": "image", "mime_type": original_mime, "data": base64.b64encode(original_image).decode("ascii")},
+        ]
+        image_format["background"] = "opaque"
+    elif kind == "albedo":
         image_format["background"] = "opaque"
     else:
         instruction += " Return only one full-frame pixel-aligned PNG map. Keep the source aspect ratio, crop, viewpoint and object silhouettes. No text, labels, legends or side-by-side panels."
         if kind != "segment":
             instruction += " Retain the source's transparent areas."
+    parts.append({"type": "text", "text": instruction})
     payload = {
         "model": MODEL,
-        "input": [
-            {"type": "image", "mime_type": mime, "data": base64.b64encode(image).decode("ascii")},
-            {"type": "text", "text": instruction},
-        ],
+        "input": parts,
         "response_format": image_format,
         "generation_config": {"thinking_level": "medium"},
         "store": False,

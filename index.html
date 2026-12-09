@@ -161,24 +161,33 @@
                 min="0"
                 max="100"
                 value="60" /></label
-            ><button id="synthesize-view" class="plain" title="Send the current warped view to Gemini to generate a photo and four maps">
-              Synthesize view
-            </button><button id="export" class="plain">
-              <i data-icon="download"></i><span>Save view</span>
-            </button>
+            >
+            <div class="view-actions">
+              <button id="synthesize-view" class="btn synthesis-button" type="button"
+                aria-haspopup="dialog" title="Review the target view and original photo before generation">
+                <i data-icon="images"></i><span>Synthesize view</span>
+              </button>
+              <button id="export" class="plain" title="Save the current preview as a PNG">
+                <i data-icon="download"></i><span>Save PNG</span>
+              </button>
+            </div>
           </div>
         </section>
         <aside class="inspector panel">
           <div class="panel-head">
-            <h2><i data-icon="stack"></i>Scene layers</h2>
-            <span id="count" class="count"></span>
+            <h2><i data-icon="stack"></i>Views &amp; layers</h2>
+            <span id="count" class="count" title="Total scene layers"></span>
           </div>
-          <div id="layers" class="layers"></div>
-          <div class="params">
+          <div id="layers" class="layers" aria-label="Views and their layers"></div>
+          <div id="layer-params" class="params">
             <div class="param-head">
               <h2><i data-icon="tune"></i>Layer settings</h2>
-              <span id="active-layer"></span>
+              <button id="reset-layer" type="button" class="link-btn" disabled
+                title="Restore this layer’s initial distance, depth strength and encoding">
+                <i data-icon="reset"></i>Reset layer
+              </button>
             </div>
+            <div id="active-layer"></div>
             <div id="geometry-distance">
               <div class="field-title">
                 <label for="distance">Layer distance</label
@@ -246,6 +255,17 @@
               </button>
             </div>
           </div>
+          <section id="albedo-panel" class="params" aria-labelledby="albedo-heading" hidden>
+            <div class="param-head">
+              <h2 id="albedo-heading">View albedo</h2>
+              <button id="estimate-albedo" type="button" class="link-btn"
+                title="Estimate the base color of this view with one Gemini request">Estimate albedo</button>
+            </div>
+            <div class="albedo-state">
+              <span id="albedo-status" role="status">Not estimated · 1 Gemini request</span>
+              <button id="toggle-albedo" type="button" class="btn" aria-pressed="false" hidden>Use albedo</button>
+            </div>
+          </section>
           <section id="lights" class="params"></section>
         </aside>
         <section id="estimate-results" class="library panel" hidden>
@@ -308,6 +328,29 @@
       <button id="scene-photo" type="button" class="btn primary">
         <i data-icon="upload"></i>Upload a photo
       </button>
+    </dialog>
+    <dialog id="view-dialog" aria-labelledby="view-dialog-title" aria-describedby="view-dialog-note">
+      <div class="modal-head">
+        <h2 id="view-dialog-title">Synthesize a view</h2>
+        <button type="button" class="square close" aria-label="Close">
+          <i data-icon="x"></i>
+        </button>
+      </div>
+      <div class="synthesis-previews">
+        <figure>
+          <figcaption>Target view</figcaption>
+          <img id="view-target" alt="Current scene from the target camera" />
+        </figure>
+        <figure>
+          <figcaption>Original reference</figcaption>
+          <img id="view-original" alt="Original reference photo" />
+        </figure>
+      </div>
+      <p id="view-dialog-note">Gemini uses these two images to generate a new view, then estimates its instance masks, depth, normals and gloss.</p>
+      <div class="modal-actions">
+        <button type="button" class="btn close" autofocus>Cancel</button>
+        <button type="button" class="btn primary" id="confirm-view">Generate view</button>
+      </div>
     </dialog>
     <dialog id="import-dialog">
       <form id="import-form">
@@ -446,9 +489,9 @@
       <h3>Synthesize a view</h3>
       <p>
         Set the angle and lighting in Composite, then select Synthesize view.
-        Gemini uses the rendered view to complete a new photo, then estimates
-        its four maps. This sends five requests. Capture uses the first photo’s
-        aspect ratio and lens projection. Save view downloads a PNG locally.
+        Review the target view beside its original reference. Generate view
+        sends both images to Gemini, then estimates four maps. The new view
+        appears in Views &amp; layers. Save PNG downloads the current preview.
       </p>
       <h3>Map stack</h3>
       <p>

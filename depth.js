@@ -137,7 +137,7 @@ export async function readGray16(blob) {
 }
 
 // Each vertex represents one depth texel. Decimation selects samples without averaging.
-export function depthPoints(map, encoding) {
+export function depthPoints(map, encoding, raw = false) {
   const sourceWidth = map.image.naturalWidth;
   const sourceHeight = map.image.naturalHeight;
   const scale = Math.min(
@@ -155,7 +155,7 @@ export function depthPoints(map, encoding) {
   ctx.drawImage(map.image, 0, 0, width, height);
   const pixels = ctx.getImageData(0, 0, width, height).data;
   const vertices = new Float32Array(width * height * 3);
-  const distances = new Float32Array(width * height);
+  const distances = raw ? null : new Float32Array(width * height);
   const decodedColors = new Map();
   let count = 0;
 
@@ -188,11 +188,13 @@ export function depthPoints(map, encoding) {
       if (!Number.isFinite(value)) continue;
       vertices[count * 3] = u;
       vertices[count * 3 + 1] = v;
-      vertices[count * 3 + 2] = distances[count] = value;
+      vertices[count * 3 + 2] = value;
+      if (distances) distances[count] = value;
       count++;
     }
   }
   if (count === 0) throw Error("The depth map has no valid pixels.");
+  if (raw) return vertices.subarray(0, count * 3);
   distances.subarray(0, count).sort();
   const median = encoding === "metric" ? distances[Math.floor(count / 2)] : (map.sharedCenter ?? distances[Math.floor(count / 2)]);
   const direction = encoding === "whiteNear" ? -1 : 1;

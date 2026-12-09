@@ -1,5 +1,6 @@
+import { estimateAlbedo } from "./albedo.js";
 import { photoFrame } from "./camera-frame.js";
-import { generateMap, hosted } from "./model-client.js";
+import { generateMap, hosted, modelInput } from "./model-client.js";
 import { splitObjects } from "./segment.js";
 import { setupLights } from "./lights.js";
 import { drawStack, defaultStackCamera } from "./map-stack.js";
@@ -74,6 +75,8 @@ for (const id of ["encoding", "new-encoding"])
 let renderer,
   assets = [],
   layers = [],
+  views = [],
+  activeView = null,
   selected = null,
   reference = null,
   mode = "scene",
@@ -100,7 +103,9 @@ function status(msg) {
 }
 function lock(b) {
   loading = b;
+  refreshAlbedo();
   refreshSynthesisButton();
+  refreshLayerReset();
   for (const id of ["photo-file", "run-estimate", "session-key"])
     $(id).disabled = b;
   for (const id of [
@@ -156,6 +161,7 @@ function release(a) {
   }
 }
 function makeLayer(color, distance, map = null, encoding = "whiteNear") {
+  const strength = encoding === "metric" ? 1 : 0.55;
   return {
     id: ++nextId,
     name: color.name,
@@ -164,19 +170,54 @@ function makeLayer(color, distance, map = null, encoding = "whiteNear") {
     encoding,
     visible: true,
     distance,
-    strength: encoding === "metric" ? 1 : 0.55,
+    strength,
+    initialGeometry: { distance, strength, encoding },
   };
 }
-let originalMaps = {};
 let sourceFrame = null;
-let pendingFrame = null;
+let pendingCapture = null;
+let showPending = false;
+function visibleLayers() {
+  return views.filter(view => view.visible && view.aligned).flatMap(view => view.layers.filter(layer => layer.visible));
+}
+function addView(color, maps, children, camera, registration, alignmentError = "") {
+  const id = views.length + 1;
+  const view = { id, name: color.name, color, maps, layers: children, camera, registration,
+    aligned: !alignmentError, alignmentError, visible: !alignmentError, expanded: true };
+  views.push(view);
+  layers.push(...children);
+  activeView = view;
+  reference = color;
+  selected = children[1] || children[0];
+  return view;
+}
+function selectView(view, layer) {
+  if (loading || !views.includes(view)) return;
+  setAuto(false);
+  activeView = view;
+  reference = view.color;
+  selected = layer || (view.layers.includes(selected) ? selected : view.layers[1] || view.layers[0]);
+  previewLayer = null;
+  showPending = false;
+  liveMessage("");
+  if (!layer && view.aligned) renderer.camera = { ...view.camera };
+  renderResultCards(view.maps, view.albedo);
+  refreshAlbedo();
+  setMode(view.aligned ? mode : "maps");
+  layerList();
+  status(view.alignmentError);
+}
 function clearScene() {
-  Object.values(originalMaps).forEach(release);
-  originalMaps = {};
+  for (const view of views) {
+    Object.values(view.maps).forEach(release);
+    release(view.albedo);
+    release(view.color);
+  }
+  views = [];
+  activeView = null;
   $("result-cards").replaceChildren();
   $("estimate-results").hidden = true;
   clearPendingPhoto();
-  release(reference);
   reference = null;
   for (const l of layers) {
     renderer.dispose(l);
@@ -275,7 +316,7 @@ function refreshCamera() {
 }
 function draw() {
   $("empty-cloud").hidden =
-    mode !== "depth" || loading || layers.some((l) => l.visible && l.map);
+    mode !== "depth" || loading || visibleLayers().some(l => l.map);
   if (renderer && mode !== "reference") {
     if (mode === "maps")
       drawStack(
@@ -284,7 +325,7 @@ function draw() {
         stackCamera,
         Number($("stack-gap").value),
       );
-    else renderer.draw(layers, mode, sceneAspect);
+    else renderer.draw(visibleLayers(), mode, sceneAspect);
     refreshCamera();
   }
 }
@@ -346,7 +387,7 @@ function setMode(next) {
   $("gap-control").hidden = !maps;
   $("axis").hidden = ref || maps;
   $("canvas").style.visibility = ref || maps ? "hidden" : "visible";
-  if (ref) $("reference-view").src = pendingURL || reference.file;
+  if (ref) $("reference-view").src = (showPending && pendingURL) || reference?.file || pendingURL;
   $("camera-name").textContent = ref
     ? "Reference photo"
     : mode === "depth"
@@ -372,8 +413,35 @@ function updateRange(input, value, label) {
   );
   $(label).textContent = value.toFixed(2);
 }
+function refreshLayerReset() {
+  const l = selected, initial = l?.initialGeometry;
+  $("reset-layer").disabled = loading || !initial ||
+    (l.distance === initial.distance && l.strength === initial.strength && l.encoding === initial.encoding);
+}
+function resetLayer() {
+  if (loading || !selected) return;
+  const l = selected, initial = l.initialGeometry;
+  if (l.encoding !== initial.encoding) {
+    const encoding = l.encoding;
+    l.encoding = initial.encoding;
+    try {
+      if (l.map) renderer.build(l);
+    } catch (error) {
+      l.encoding = encoding;
+      toast(error.message);
+      return;
+    }
+  }
+  l.distance = initial.distance;
+  l.strength = initial.strength;
+  params();
+  layerList();
+  schedule();
+}
 function params() {
   const l = selected;
+  $("layer-params").hidden = !l;
+  refreshLayerReset();
   if (!l) return;
   $("active-layer").textContent = l.name;
   updateRange($("distance"), l.distance, "distance-o");
@@ -435,48 +503,113 @@ function assignMap(layer, key, asset, encoding = layer.encoding) {
   schedule();
 }
 
+function visibilityButton(item, label, key, unavailable = "") {
+  const visible = item.visible !== false;
+  const eye = el("button", "square eye");
+  eye.type = "button";
+  eye.dataset.treeKey = key;
+  eye.innerHTML = icon(visible ? "eye" : "eyeOff");
+  eye.title = unavailable || (visible ? "Hide " : "Show ") + label;
+  eye.disabled = !!unavailable;
+  eye.setAttribute("aria-label", eye.title);
+  eye.setAttribute("aria-pressed", visible);
+  eye.onclick = () => {
+    if (loading) return;
+    item.visible = !visible;
+    layerList();
+    schedule();
+  };
+  return eye;
+}
+function layerRow(view, layer) {
+  const row = el("li", "layer");
+  row.dataset.layerId = layer.id;
+  row.classList.toggle("selected", selected === layer);
+  row.classList.toggle("hidden-layer", !layer.visible);
+  const select = el("button", "layer-select");
+  select.type = "button";
+  select.dataset.treeKey = "layer-select-" + layer.id;
+  select.title = "Select " + layer.name;
+  select.setAttribute("aria-pressed", selected === layer);
+  select.append(thumb("layer-thumb", layer.color.thumb), el("span", "", layer.name));
+  select.onclick = () => {
+    if (!loading) selectView(view, layer);
+  };
+  row.append(select, visibilityButton(layer, layer.name, "layer-eye-" + layer.id, view.alignmentError));
+  return row;
+}
+function viewNode(view) {
+  const node = el("li", "view-node");
+  node.dataset.viewId = view.id;
+  node.classList.toggle("active", view === activeView);
+  node.classList.toggle("hidden-view", view.visible === false);
+  const row = el("div", "view-row");
+  const disclosure = el("button", "view-disclosure");
+  disclosure.type = "button";
+  disclosure.dataset.treeKey = "view-toggle-" + view.id;
+  disclosure.innerHTML = icon("right");
+  const select = el("button", "view-select");
+  select.type = "button";
+  select.dataset.treeKey = "view-select-" + view.id;
+  const stats = view.registration?.stats;
+  select.title = stats
+    ? view.name + " · " + stats.method + " · " + Math.round(stats.overlap * 100) + "% capture coverage"
+    : "Select view " + view.name;
+  select.setAttribute("aria-pressed", view === activeView);
+  const image = view.color?.thumb || view.color?.file;
+  if (image) select.append(thumb("layer-thumb", image));
+  select.append(el("span", "", view.name));
+  select.onclick = () => {
+    if (loading) return;
+    view.expanded = true;
+    selectView(view);
+  };
+  const size = el("span", "view-size", view.layers.length);
+  size.title = view.layers.length + (view.layers.length === 1 ? " layer" : " layers");
+  row.append(disclosure, select, size);
+  if (view.aligned === false) {
+    const status = el("span", "view-status", "2D only");
+    status.title = view.alignmentError;
+    row.append(status);
+  }
+  row.append(visibilityButton(view, "view " + view.name, "view-eye-" + view.id, view.alignmentError));
+  const children = el("ul", "view-children");
+  children.id = "view-children-" + view.id;
+  children.setAttribute("aria-label", view.name + " layers");
+  disclosure.setAttribute("aria-controls", children.id);
+  function refreshDisclosure() {
+    const expanded = view.expanded !== false;
+    children.hidden = !expanded;
+    disclosure.setAttribute("aria-expanded", expanded);
+    disclosure.title = (expanded ? "Collapse " : "Expand ") + view.name;
+    disclosure.setAttribute("aria-label", disclosure.title);
+  }
+  disclosure.onclick = () => {
+    view.expanded = view.expanded === false;
+    refreshDisclosure();
+  };
+  refreshDisclosure();
+  const sorted = [...view.layers].sort((a, b) => a.distance - b.distance || b.id - a.id);
+  for (const layer of sorted) children.append(layerRow(view, layer));
+  node.append(row, children);
+  return node;
+}
 function layerList() {
   refreshSynthesisButton();
-  document.querySelector(".inspector > .params").hidden = !layers.length;
+  $("layer-params").hidden = !selected;
+  $("albedo-panel").hidden = !activeView;
   const box = $("layers");
-  box.replaceChildren();
-  for (const l of [...layers].sort(
-    (a, b) => a.distance - b.distance || b.id - a.id,
-  )) {
-    const row = el(
-      "div",
-      "layer" +
-        (selected === l ? " selected" : "") +
-        (l.visible ? "" : " hidden-layer"),
-    );
-    const select = el("button", "layer-select");
-    select.title = "Select " + l.name;
-    select.setAttribute("aria-pressed", selected === l);
-    select.append(thumb("layer-thumb", l.color.thumb), el("span", "", l.name));
-    select.onclick = () => {
-      selected = l;
-      schedule();
-      layerList();
-      params();
-    };
-    const eye = el("button", "square eye");
-    eye.innerHTML = icon(l.visible ? "eye" : "eyeOff");
-    eye.title = (l.visible ? "Hide " : "Show ") + l.name;
-    eye.setAttribute("aria-label", eye.title);
-    eye.setAttribute("aria-pressed", l.visible);
-    eye.onclick = () => {
-      l.visible = !l.visible;
-      layerList();
-      schedule();
-    };
-    row.append(select, eye);
-    box.append(row);
-  }
+  const focused = box.contains(document.activeElement) ? document.activeElement.dataset.treeKey : null;
+  const tree = el("ul", "view-tree");
+  for (const view of views) tree.append(viewNode(view));
+  box.replaceChildren(tree);
+  if (focused) box.querySelector('[data-tree-key="' + CSS.escape(focused) + '"]')?.focus({ preventScroll:true });
   $("count").textContent = layers.length;
+  const source = activeView?.color || layers[0]?.color;
   $("scene-info").textContent =
-    layers.length +
-    (layers.length === 1 ? " layer  /  " : " layers  /  ") +
-    (layers[0] ? layers[0].color.width + " × " + layers[0].color.height : "");
+    views.length + (views.length === 1 ? " view · " : " views · ") +
+    layers.length + (layers.length === 1 ? " layer" : " layers") +
+    (source ? "  /  " + source.width + " × " + source.height : "");
 }
 const assetNotes = {
   backdrop: "Generated background with sky, distant hills, and water.",
@@ -600,17 +733,30 @@ $("import-form").onsubmit = async (e) => {
       $("new-encoding").value,
     );
     Object.assign(l, attachments);
+    if (!fresh) {
+      l.registration = activeView?.registration;
+      l.albedo = activeView?.useAlbedo ? activeView.albedo : null;
+    }
     renderer.build(l);
     if (fresh) {
       clearScene();
       reference = color;
+      pendingCapture = null;
+      releaseEstimates();
+      $("photo-file").value = "";
+      $("file-caption").textContent = color.filename;
+      $("estimate-info").textContent = "Imported a color layer.";
       sourceFrame = await photoFrame($("new-color").files[0], color.width, color.height);
       renderer.halfHeight = sourceFrame.halfHeight;
       sceneAspect = color.width / color.height;
       $("scene-name").textContent = color.name;
       reset(true);
     }
-    layers.push(l);
+    if (fresh) addView(color, {}, [l], defaultCamera(), null);
+    else {
+      layers.push(l);
+      activeView.layers.push(l);
+    }
     selected = l;
     isDemo = false;
     $("example-library").hidden = true;
@@ -753,6 +899,7 @@ $("encoding").onchange = (e) => {
   l.encoding = e.target.value;
   try {
     renderer.build(l);
+    refreshLayerReset();
     schedule();
   } catch (err) {
     l.encoding = old;
@@ -764,6 +911,7 @@ $("distance").oninput = (e) => {
   if (!selected) return;
   selected.distance = Number(e.target.value);
   updateRange(e.target, selected.distance, "distance-o");
+  refreshLayerReset();
   schedule();
 };
 $("distance").onchange = layerList;
@@ -771,8 +919,10 @@ $("strength").oninput = (e) => {
   if (!selected) return;
   selected.strength = Number(e.target.value);
   updateRange(e.target, selected.strength, "strength-o");
+  refreshLayerReset();
   schedule();
 };
+$("reset-layer").onclick = resetLayer;
 $("stack-gap").oninput = schedule;
 $("import").onclick = openImport;
 $("help").onclick = () => $("help-dialog").showModal();
@@ -894,10 +1044,46 @@ for (const surface of [canvas, $("maps-canvas")]) {
     schedule();
   };
 }
+function refreshAlbedo() {
+  const view = activeView;
+  const button = $("estimate-albedo");
+  button.disabled = loading || !view || !!view.albedo;
+  $("toggle-albedo").hidden = !view?.albedo;
+  $("toggle-albedo").setAttribute("aria-pressed", String(!!view?.useAlbedo));
+  $("toggle-albedo").disabled = loading;
+  $("toggle-albedo").textContent = view?.useAlbedo ? "Use photo" : "Use albedo";
+  $("albedo-status").textContent = view?.albedoStatus || (view?.useAlbedo
+    ? "Lights use the estimated albedo." : "Lights use the photo colors.");
+}
+$("estimate-albedo").onclick = async () => {
+  const view = activeView;
+  if (loading || !view || view.albedo) return;
+  const key = $("session-key").value.trim();
+  if (hosted && !key) { toast("Enter a Gemini API key to estimate albedo."); $("session-key").focus(); return; }
+  view.albedoStatus = "Estimating albedo for this view…";
+  lock(true);
+  try {
+    view.albedo = await estimateAlbedo(view, key);
+    view.useAlbedo = true;
+    for (const layer of view.layers) layer.albedo = view.albedo;
+    renderResultCards(view.maps, view.albedo);
+    view.albedoStatus = "";
+    schedule();
+  } catch (e) {
+    view.albedoStatus = e.message;
+  } finally { lock(false); }
+};
+$("toggle-albedo").onclick = () => {
+  if (loading || !activeView?.albedo) return;
+  activeView.useAlbedo = !activeView.useAlbedo;
+  for (const layer of activeView.layers) layer.albedo = activeView.useAlbedo ? activeView.albedo : null;
+  refreshAlbedo();
+  schedule();
+};
 function refreshSynthesisButton() {
   const button = $("synthesize-view");
   button.hidden = mode !== "scene";
-  button.disabled = loading || !reference || !layers.some(layer => layer.visible);
+  button.disabled = loading || !reference || !visibleLayers().length;
 }
 
 async function captureWarp(frame) {
@@ -906,9 +1092,12 @@ async function captureWarp(frame) {
   output.width = Math.max(1, Math.round(frame.width * scale));
   output.height = Math.max(1, Math.round(frame.height * scale));
   const ctx = output.getContext("2d");
+  const captureLayers = visibleLayers();
+  let anchors;
   try {
-    renderer.draw(layers, "scene", sceneAspect, output);
+    renderer.draw(captureLayers, "scene", sceneAspect, output);
     ctx.drawImage(canvas, 0, 0);
+    anchors = renderer.captureRegistration(captureLayers, sceneAspect, output.width, output.height);
   } finally {
     draw();
   }
@@ -920,7 +1109,7 @@ async function captureWarp(frame) {
   if (!visible) throw Error("The captured view is empty. Move the camera or show a layer.");
   const blob = await new Promise(resolve => output.toBlob(resolve, "image/png"));
   if (!blob) throw Error("Could not capture the current view.");
-  return blob;
+  return { blob, anchors };
 }
 
 async function fitGeneratedPhoto(blob, frame, name) {
@@ -945,33 +1134,53 @@ async function fitGeneratedPhoto(blob, frame, name) {
 }
 
 $("synthesize-view").onclick = async () => {
-  if (loading || mode !== "scene" || !reference || !sourceFrame) return;
-  const key = $("session-key").value.trim();
-  if (hosted && !key) {
-    $("estimate-info").textContent = "Enter a Gemini API key to synthesize a view.";
-    $("session-key").focus();
-    return;
-  }
+  if (loading || mode !== "scene" || !sourceFrame || !visibleLayers().length) return;
   setAuto(false);
   lock(true);
   const frame = { ...sourceFrame };
+  const original = views[0].color;
+  let previewURL;
   try {
-    const warped = await captureWarp(frame);
-    liveMessage("Synthesizing a photo from the current view…");
-    $("estimate-info").textContent = "Generating a new photo, followed by instance masks, depth, normals and gloss.";
-    const result = await generateMap("view", warped, key);
-    const file = await fitGeneratedPhoto(result, frame, reference.name);
+    const capture = await captureWarp(frame);
+    previewURL = URL.createObjectURL(capture.blob);
+    $("view-target").src = previewURL;
+    $("view-original").src = original.file;
+    const dialog = $("view-dialog");
+    dialog.returnValue = "";
+    const closed = new Promise(resolve => dialog.addEventListener("close", resolve, {once:true}));
+    $("confirm-view").onclick = event => { event.preventDefault(); dialog.close("generate"); };
+    dialog.showModal();
+    await closed;
+    if (dialog.returnValue !== "generate") return;
+    const key = $("session-key").value.trim();
+    if (hosted && !key) {
+      lock(false);
+      $("estimate-info").textContent = "Enter a Gemini API key, then choose Synthesize view.";
+      toast("Enter a Gemini API key to generate a view.");
+      $("session-key").focus();
+      return;
+    }
+    liveMessage("Synthesizing a new view…");
+    $("estimate-info").textContent = "Using the target camera and original photo to generate a new view, followed by its four maps.";
+    const response = await fetch(original.file);
+    if (!response.ok) throw Error("Could not read the original scene photo.");
+    const originalBlob = await modelInput(await response.blob(), original.image);
+    const result = await generateMap("view", capture.blob, key, originalBlob);
+    const file = await fitGeneratedPhoto(result, frame, original.name + "-" + (views.length + 1));
     const transfer = new DataTransfer();
     transfer.items.add(file);
     $("photo-file").files = transfer.files;
     $("photo-file").dispatchEvent(new Event("change"));
-    pendingFrame = frame;
+    pendingCapture = { frame, anchors: capture.anchors };
     await estimatePhoto(file);
   } catch (error) {
     liveMessage("");
     $("estimate-info").textContent = error.message;
     toast(error.message);
   } finally {
+    if (previewURL) URL.revokeObjectURL(previewURL);
+    $("view-target").removeAttribute("src");
+    $("view-original").removeAttribute("src");
     lock(false);
   }
 };
@@ -1026,10 +1235,9 @@ canvas.addEventListener("webglcontextrestored", () => {
     renderer = new Renderer(canvas);
     if (sourceFrame) renderer.halfHeight = sourceFrame.halfHeight;
     setupLights($("lights"), renderer, schedule);
-    layers.forEach((l) => {
-      l.gpu = null;
-      renderer.build(l);
-    });
+    for (const view of views.filter(view => view.aligned)) {
+      for (const l of view.layers) { l.gpu = null; renderer.build(l); }
+    }
     lock(false);
     status("");
     schedule();
@@ -1037,28 +1245,6 @@ canvas.addEventListener("webglcontextrestored", () => {
     status(e.message);
   }
 });
-async function modelInput(blob, image) {
-  const scale = Math.min(
-    1,
-    2048 / Math.max(image.naturalWidth, image.naturalHeight),
-  );
-  if (scale === 1) return blob;
-  const surface = document.createElement("canvas");
-  surface.width = Math.max(1, Math.round(image.naturalWidth * scale));
-  surface.height = Math.max(1, Math.round(image.naturalHeight * scale));
-  const ctx = surface.getContext("2d");
-  ctx.imageSmoothingQuality = "high";
-  ctx.drawImage(image, 0, 0, surface.width, surface.height);
-  return new Promise((resolve, reject) =>
-    surface.toBlob(
-      (result) =>
-        result
-          ? resolve(result)
-          : reject(Error("Could not prepare the 2K input.")),
-      "image/png",
-    ),
-  );
-}
 const stages = {
   segment: "Instance masks",
   map: "Depth",
@@ -1085,6 +1271,7 @@ function showEstimation(color, key) {
 }
 
 function clearPendingPhoto() {
+  showPending = false;
   previewLayer = null;
   liveMessage("");
   if (pendingURL) URL.revokeObjectURL(pendingURL);
@@ -1113,10 +1300,11 @@ $("photo-file").onchange = () => {
     sceneChooser.close("photo");
   }
   releaseEstimates();
-  pendingFrame = null;
+  pendingCapture = null;
   clearPendingPhoto();
   $("file-caption").textContent = file?.name || "No photo selected";
   if (file) {
+    showPending = true;
     pendingURL = URL.createObjectURL(file);
     $("pending-photo").src = pendingURL;
     setMode("reference");
@@ -1144,7 +1332,8 @@ async function estimatePhoto(file) {
   };
   try {
     color = await upload(file);
-    color.frame = pendingFrame || await photoFrame(file, color.width, color.height);
+    showPending = true;
+    color.frame = pendingCapture?.frame || await photoFrame(file, color.width, color.height);
     const modelPhoto = await modelInput(file, color.image);
     if (!pendingURL) pendingURL = URL.createObjectURL(file);
     status("");
@@ -1182,10 +1371,15 @@ async function estimatePhoto(file) {
       delete completed.segment;
       throw error;
     }
-    installEstimate(color, completed, objects, fresh, false);
+    installEstimate(color, completed, objects, fresh, false, pendingCapture);
     completed = {};
+    if (pendingCapture) {
+      $("photo-file").value = "";
+      $("file-caption").textContent = color.filename;
+      pendingCapture = null;
+    }
   } catch (err) {
-    if (layers !== fresh) {
+    if (!views.some(view => view.layers === fresh)) {
       fresh.forEach((l) => renderer.dispose(l));
       objects.forEach((o) =>
         [o.color, o.map, o.normal, o.gloss].forEach(release),
@@ -1213,27 +1407,40 @@ async function estimatePhoto(file) {
     lock(false);
   }
 }
-function installEstimate(color, maps, objects, fresh, demo) {
+function installEstimate(color, maps, objects, fresh, demo, capture = null) {
+  let registration = null, alignmentError = "";
+  if (capture) {
+    try { registration = renderer.registerView(capture.anchors, maps.map); }
+    catch (error) {
+      alignmentError = "Saved for 2D inspection only. " + error.message;
+    }
+  }
   for (const obj of objects) {
     if (obj.map) obj.map.sharedCenter = 0.5;
     const layer = Object.assign(makeLayer(obj.color, 4, obj.map), obj);
+    layer.registration = registration;
+    layer.requireDepth = !!capture;
     fresh.push(layer);
-    renderer.build(layer);
+    if (!alignmentError) renderer.build(layer);
   }
   if (!fresh.length) throw Error("No objects were found.");
-  clearScene();
-  layers = fresh;
-  reference = color;
-  sourceFrame = color.frame;
-  renderer.halfHeight = sourceFrame.halfHeight;
-  selected = fresh[1] || fresh[0];
-  sceneAspect = color.width / color.height;
-  if (!demo && (isDemo || pendingFrame)) renderer.replaceLights([]);
-  isDemo = demo;
-  $("scene-name").textContent = color.name;
-  $("example-library").hidden = true;
-  reset(true);
-  setMode("scene");
+  if (capture) {
+    clearPendingPhoto();
+    addView(color, maps, fresh, { ...capture.anchors.pose.camera }, registration, alignmentError);
+    renderer.camera = { ...activeView.camera };
+  } else {
+    clearScene();
+    sourceFrame = color.frame;
+    sceneAspect = sourceFrame.width / sourceFrame.height;
+    renderer.halfHeight = sourceFrame.halfHeight;
+    renderer.replaceLights([]);
+    isDemo = demo;
+    $("scene-name").textContent = color.name;
+    $("example-library").hidden = true;
+    addView(color, maps, fresh, defaultCamera(), null);
+    reset(true);
+  }
+  setMode(alignmentError ? "maps" : "scene");
   layerList();
   params();
   status("");
@@ -1243,27 +1450,33 @@ function installEstimate(color, maps, objects, fresh, demo) {
       (fresh.length === 1 ? " layer. " : " layers. ") +
       "Select a layer to inspect its maps, or add a light in the viewport."
   );
-  originalMaps = maps;
+  if (alignmentError) $("estimate-info").textContent = alignmentError;
+  renderResultCards(maps);
+}
+function renderResultCards(maps, albedo = null) {
   const box = $("result-cards");
-  for (const [key, asset] of Object.entries(originalMaps)) {
+  box.replaceChildren();
+  const cards = albedo ? { ...maps, albedo } : maps;
+  for (const [key, asset] of Object.entries(cards)) {
+    const label = key === "albedo" ? "Albedo" : stages[key];
     const button = el("button", "card");
     button.append(
       thumb("card-img", asset.thumb),
-      el("span", "card-body", stages[key]),
+      el("span", "card-body", label),
     );
     button.onclick = () => {
-      $("asset-name").textContent = stages[key];
+      $("asset-name").textContent = label;
       $("asset-large").src = asset.file;
       $("asset-info").textContent = asset.width + " × " + asset.height;
       const link = el("a", "", "Download PNG");
       link.href = asset.file;
-      link.download = asset.filename;
+      link.download = asset.filename || (label + ".png");
       $("asset-filename").replaceChildren(link);
       $("asset-dialog").showModal();
     };
     box.append(button);
   }
-  $("estimate-results").hidden = false;
+  $("estimate-results").hidden = !Object.keys(cards).length;
 }
 
 function loadMouse() {
@@ -1301,12 +1514,12 @@ async function loadExample(title, photo, folder, lights, regionNames = {}) {
     }
     releaseEstimates();
     $("photo-file").value = "";
-    pendingFrame = null;
+    pendingCapture = null;
     $("file-caption").textContent = title + " · example";
     $("estimate-info").textContent = title + " · " + layers.length + " layers. Move a light or choose a photo to estimate a new scene.";
     renderer.replaceLights(lights);
   } catch (err) {
-    if (layers !== fresh) {
+    if (!views.some(view => view.layers === fresh)) {
       fresh.forEach(layer => renderer.dispose(layer));
       objects.forEach(obj => [obj.color, obj.map, obj.normal, obj.gloss].forEach(release));
     }
