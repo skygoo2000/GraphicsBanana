@@ -114,7 +114,7 @@ def main():
                     webbrowser.open(url)
                 return
             continue
-        print(f"Parallax Lab is running at {url}\nPress Ctrl+C to stop the local server.", flush=True)
+        print(f"GraphicsBanana is running at {url}\nPress Ctrl+C to stop the local server.", flush=True)
         if not args.no_open:
             webbrowser.open(url)
         with server:

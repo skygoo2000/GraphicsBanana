@@ -1,6 +1,6 @@
-# Parallax Lab
+# GraphicsBanana
 
-An interactive WebGL 2 viewer for testing single-image depth, segmentation, normals, and gloss. Open the [live demo](https://skygoo2000.github.io/ParallaxLab/) to explore the lantern mouse with its saved material maps and editable lights. The bundled scene loads without an API key.
+An interactive WebGL 2 viewer for testing single-image depth, segmentation, normals, and gloss. Open the [live demo](https://skygoo2000.github.io/GraphicsBanana/) to explore the lantern mouse with its saved material maps and editable lights. The bundled scene loads without an API key.
 
 - Drag to orbit, Shift-drag to pan, and scroll to zoom. Front, Top and Side switch to orthographic views.
 - Select a layer to inspect its map stack. Depth samples render as disconnected points.
