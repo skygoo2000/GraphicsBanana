@@ -32,9 +32,9 @@
           <h1 id="scene-name">Photo relighting</h1>
         </div>
         <div class="title-actions">
-          <button id="restore" class="btn">
-            <i data-icon="reset"></i>Mouse example</button
-          ><button id="harbor" class="btn">Harbor example</button><button id="import" class="btn">
+          <button id="open-scene" class="btn" aria-haspopup="dialog">
+            <i data-icon="images"></i>Open scene
+          </button><button id="import" class="btn">
             <i data-icon="plus"></i>Import layer
           </button>
         </div>
@@ -161,7 +161,9 @@
                 min="0"
                 max="100"
                 value="60" /></label
-            ><button id="export" class="plain">
+            ><button id="synthesize-view" class="plain" title="Send the current warped view to Gemini to generate a photo and four maps">
+              Synthesize view
+            </button><button id="export" class="plain">
               <i data-icon="download"></i><span>Save view</span>
             </button>
           </div>
@@ -286,6 +288,27 @@
         ><span id="scene-info"></span>
       </footer>
     </main>
+    <dialog id="scene-chooser" aria-labelledby="scene-chooser-title">
+      <div class="modal-head">
+        <h2 id="scene-chooser-title">Open a scene</h2>
+        <button type="button" class="square close" aria-label="Close">
+          <i data-icon="x"></i>
+        </button>
+      </div>
+      <div class="scene-examples">
+        <button id="restore" type="button" class="scene-example" autofocus>
+          <img src="assets/mouse/photo.jpg" alt="" width="240" height="160" />
+          <span>Lantern mouse</span>
+        </button>
+        <button id="harbor" type="button" class="scene-example">
+          <img src="assets/reference-thumb.webp" alt="" width="240" height="160" />
+          <span>Harbor</span>
+        </button>
+      </div>
+      <button id="scene-photo" type="button" class="btn primary">
+        <i data-icon="upload"></i>Upload a photo
+      </button>
+    </dialog>
     <dialog id="import-dialog">
       <form id="import-form">
         <div class="modal-head">
@@ -420,12 +443,19 @@
         Moving the camera can reveal gaps between them. Depth cloud displays
         those points with nearby surfaces brighter than distant ones.
       </p>
+      <h3>Synthesize a view</h3>
+      <p>
+        Set the angle and lighting in Composite, then select Synthesize view.
+        Gemini uses the rendered view to complete a new photo, then estimates
+        its four maps. This sends five requests. Capture uses the first photo’s
+        aspect ratio and lens projection. Save view downloads a PNG locally.
+      </p>
       <h3>Map stack</h3>
       <p>
         Select a layer to inspect its color, normal, depth and gloss maps. Drag
         to rotate the stack and adjust Layer spacing to separate the sheets. A
-        dashed outline marks a missing map. The harbor example pairs the
-        original photo with depth and normals for the buildings.
+        dashed outline marks a missing map. The harbor example includes full-frame
+        segmentation, depth, normals and gloss, plus a masked set for each region.
       </p>
       <h3>Test Nano Banana 3</h3>
       <p>

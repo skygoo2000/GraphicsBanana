@@ -178,7 +178,7 @@ export async function splitObjects(color, seg, maps = {}) {
       const label = id ? `Object ${objectIndex + 1} (${maskColor} mask)` : "Background";
       for (let i = 0; i < labels.length; i++) raster.data[i * 4 + 3] = labels[i] === id ? 255 : 0;
       ctx.putImageData(raster, 0, 0);
-      const layer = { color: null, map: null, normal: null, gloss: null };
+      const layer = { maskColor, color: null, map: null, normal: null, gloss: null };
       result.push(layer);
       for (const [kind, source] of Object.entries(sources)) {
         if (source) layer[kind] = await maskedAsset(output, preview, scale, mask, color, source, kind, label);
@@ -193,7 +193,7 @@ export async function splitObjects(color, seg, maps = {}) {
     return result;
   } catch (error) {
     for (const layer of result)
-      for (const asset of Object.values(layer)) if (asset) URL.revokeObjectURL(asset.file);
+      for (const kind of Object.keys(kinds)) if (layer[kind]) URL.revokeObjectURL(layer[kind].file);
     throw error;
   } finally {
     mask.width = output.width = preview.width = 1;

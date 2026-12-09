@@ -21,10 +21,17 @@ export async function generateMap(kind, blob, key) {
     }
     return res.blob();
   }
-  if (!key) throw Error("Enter your Gemini API key to estimate maps on this site.");
+  if (!key) throw Error("Enter your Gemini API key to generate an image on this site.");
   if (!prompts) prompts = await (await fetch("map-prompts.json")).json();
-  let instruction = prompts[kind] + " Return only one full-frame pixel-aligned PNG map. Keep the source aspect ratio, crop, viewpoint and object silhouettes. No text, labels, legends or side-by-side panels.";
-  if (kind !== "segment") instruction += " Retain the source's transparent areas.";
+  if (!Object.hasOwn(prompts, kind)) throw Error("Unknown generation type.");
+  let instruction = prompts[kind];
+  const imageFormat = {type: "image", mime_type: "image/png", image_size: "2K"};
+  if (kind === "view") {
+    imageFormat.background = "opaque";
+  } else {
+    instruction += " Return only one full-frame pixel-aligned PNG map. Keep the source aspect ratio, crop, viewpoint and object silhouettes. No text, labels, legends or side-by-side panels.";
+    if (kind !== "segment") instruction += " Retain the source's transparent areas.";
+  }
   const response = await fetch("https://generativelanguage.googleapis.com/v1beta/interactions", {
     method: "POST",
     headers: { "Content-Type": "application/json", "x-goog-api-key": key },
@@ -32,7 +39,7 @@ export async function generateMap(kind, blob, key) {
     body: JSON.stringify({
       model: "gemini-nano-banana-3",
       input: [{type: "image", mime_type: blob.type, data: await encodeImage(blob)}, {type: "text", text: instruction}],
-      response_format: {type: "image", mime_type: "image/png", image_size: "2K"},
+      response_format: imageFormat,
       generation_config: {thinking_level: "medium"}, store: false,
     }),
   });
@@ -47,5 +54,5 @@ export async function generateMap(kind, blob, key) {
         return new Blob([bytes], { type: "image/png" });
     }
   }
-  throw Error("Google returned no PNG map.");
+  throw Error("Google returned no PNG image.");
 }

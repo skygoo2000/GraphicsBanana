@@ -677,6 +677,41 @@ dialog::backdrop {
   background: #090b0ccb;
   backdrop-filter: blur(4px);
 }
+#scene-chooser {
+  width: min(480px, calc(100vw - 28px));
+}
+.scene-examples {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.scene-example {
+  display: grid;
+  padding: 0;
+  overflow: hidden;
+  text-align: left;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--lift);
+}
+.scene-example:hover, .scene-example:focus-visible {
+  border-color: var(--accent);
+}
+.scene-example img {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 3 / 2;
+  object-fit: cover;
+}
+.scene-example span {
+  padding: 9px 12px;
+  font-weight: 600;
+}
+#scene-photo {
+  width: 100%;
+  margin-top: 16px;
+}
 .modal-head,
 .modal-actions {
   justify-content: space-between;
@@ -902,11 +937,6 @@ a {
   }
   .layers {
     max-height: 240px;
-  }
-  .title-actions #restore {
-    font-size: 0;
-    gap: 0;
-    padding: 7px;
   }
   .viewer-footer .plain {
     gap: 5px;

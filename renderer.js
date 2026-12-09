@@ -9,21 +9,22 @@ precision highp float;
 in vec2 uv; in float displacement;
 uniform float layerD, strength, imageAspect, viewportAspect, fit, focus, pointSize;
 uniform vec2 angles, pan, framebufferSize;
+uniform float halfHeight;
 uniform highp int pointCloud, orthoMode;
 out vec2 texUv; out float distanceFromSource; out vec3 surfacePosition;
 void main(){
   float d=clamp(layerD*exp(strength*displacement),0.12,90.);
-  vec2 xy=vec2((uv.x*2.-1.)*imageAspect,1.-uv.y*2.)*d*0.45;
+  vec2 xy=vec2((uv.x*2.-1.)*imageAspect,1.-uv.y*2.)*d*halfHeight;
   surfacePosition=vec3(xy,-d);
   vec3 p=vec3(xy-pan,focus-d);
   float cy=cos(angles.x),sy=sin(angles.x),cp=cos(angles.y),sp=sin(angles.y);
   vec3 v=vec3(cy*p.x-sy*p.z,p.y,sy*p.x+cy*p.z);
   v=vec3(v.x,cp*v.y-sp*v.z,sp*v.y+cp*v.z-focus);
   const float nearZ=0.025,farZ=200.;
-  gl_Position=vec4(v.x*fit/(0.45*viewportAspect),v.y*fit/0.45,
+  gl_Position=vec4(v.x*fit/(halfHeight*viewportAspect),v.y*fit/halfHeight,
     -(farZ+nearZ)/(farZ-nearZ)*v.z-2.*farZ*nearZ/(farZ-nearZ),-v.z);
   if(orthoMode==1){
-    gl_Position=vec4(v.x*fit/(0.45*viewportAspect*focus),v.y*fit/(0.45*focus),
+    gl_Position=vec4(v.x*fit/(halfHeight*viewportAspect*focus),v.y*fit/(halfHeight*focus),
       (-2.*v.z-farZ-nearZ)/(farZ-nearZ),1.);
   }
   gl_PointSize=pointSize;
@@ -124,6 +125,7 @@ export class Renderer {
     if (!gl) throw Error("WebGL 2 is unavailable. Enable hardware acceleration and reopen the page.");
     this.gl = gl;
     this.camera = defaultCamera();
+    this.halfHeight = 0.45;
     this.lights = [];
     this.lightPositions = new Float32Array(MAX_LIGHTS * 4);
     this.lightColors = new Float32Array(MAX_LIGHTS * 3);
@@ -146,7 +148,7 @@ export class Renderer {
     this.p = program;
     gl.useProgram(program);
     this.u = Object.fromEntries(
-      "layerD strength imageAspect viewportAspect fit focus angles pan depthMode transparentPass pointSize pointCloud framebufferSize eye lightCount hasNormal hasGloss orthoMode viewAxis"
+      "layerD strength imageAspect viewportAspect fit focus halfHeight angles pan depthMode transparentPass pointSize pointCloud framebufferSize eye lightCount hasNormal hasGloss orthoMode viewAxis"
         .split(" ")
         .map((n) => [n, gl.getUniformLocation(program, n)]),
     );
@@ -243,7 +245,7 @@ export class Renderer {
     const cp = Math.cos(cam.pitch), sp = Math.sin(cam.pitch);
     const eye = this.eyePosition();
     const right = [cy, 0, -sy], up = [-sy*sp, cp, -cy*sp], back = [sy*cp, sp, cy*cp];
-    const scale = rect.height * fit / .9;
+    const scale = rect.height * fit / (2 * this.halfHeight);
     return {
       rect,
       project(point) {
@@ -318,13 +320,13 @@ export class Renderer {
     gl.bindTexture(gl.TEXTURE_2D, entry?.texture || gpu.tex);
     return !!entry;
   }
-  draw(layers, mode, sceneAspect) {
+  draw(layers, mode, sceneAspect, capture = null) {
     this.sceneAspect = sceneAspect;
     const gl = this.gl,
       c = this.canvas,
       ratio = Math.min(devicePixelRatio || 1, 2);
-    const w = Math.max(1, Math.round(c.clientWidth * ratio)),
-      h = Math.max(1, Math.round(c.clientHeight * ratio));
+    const w = capture?.width ?? Math.max(1, Math.round(c.clientWidth * ratio)),
+      h = capture?.height ?? Math.max(1, Math.round(c.clientHeight * ratio));
     if (c.width !== w || c.height !== h) {
       c.width = w;
       c.height = h;
@@ -339,9 +341,11 @@ export class Renderer {
     gl.uniform2f(u.angles, cam.yaw, cam.pitch);
     gl.uniform2f(u.pan, cam.x, cam.y);
     gl.uniform1f(u.focus, cam.focus);
+    gl.uniform1f(u.halfHeight, this.halfHeight);
     gl.uniform1i(u.orthoMode, cam.ortho ? 1 : 0);
     gl.uniform1f(u.viewportAspect, w / h);
-    gl.uniform1f(u.fit, this.frameFit(w / h, sceneAspect));
+    // At the source aspect ratio the image fills the capture, without editor margins.
+    gl.uniform1f(u.fit, capture ? cam.zoom : this.frameFit(w / h, sceneAspect));
     gl.uniform1i(u.depthMode, mode === "depth" ? 1 : 0);
     const lit = this.updateLights(mode === "depth");
     gl.uniform2f(u.framebufferSize, w, h);
@@ -373,6 +377,6 @@ export class Renderer {
     }
     gl.bindVertexArray(null);
     gl.depthMask(true);
-    if (mode === "scene") this.drawGizmos?.();
+    if (mode === "scene" && !capture) this.drawGizmos?.();
   }
 }

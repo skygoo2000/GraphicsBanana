@@ -1,3 +1,4 @@
+import { photoFrame } from "./camera-frame.js";
 import { generateMap, hosted } from "./model-client.js";
 import { splitObjects } from "./segment.js";
 import { setupLights } from "./lights.js";
@@ -99,10 +100,13 @@ function status(msg) {
 }
 function lock(b) {
   loading = b;
+  refreshSynthesisButton();
   for (const id of ["photo-file", "run-estimate", "session-key"])
     $(id).disabled = b;
   for (const id of [
     "import",
+    "open-scene",
+    "scene-photo",
     "restore",
     "harbor",
     "depth-file",
@@ -123,11 +127,6 @@ async function decode(src) {
     );
   });
   return image;
-}
-async function sample(id) {
-  const a = assets.find((v) => v.id === id);
-  if (!a.image) a.image = await decode(a.file);
-  return a;
 }
 async function upload(file, depth = false) {
   if (!file) throw Error("Choose a color image.");
@@ -169,6 +168,8 @@ function makeLayer(color, distance, map = null, encoding = "whiteNear") {
   };
 }
 let originalMaps = {};
+let sourceFrame = null;
+let pendingFrame = null;
 function clearScene() {
   Object.values(originalMaps).forEach(release);
   originalMaps = {};
@@ -327,6 +328,7 @@ function setMode(next) {
   if (next === "reference" && !pendingURL && !reference) return;
   if (mode !== next && auto) setAuto(false);
   mode = next;
+  refreshSynthesisButton();
   $("stage").dataset.mode = mode;
   $("view-presets").hidden = !["scene", "depth"].includes(mode);
   refreshPresetButtons();
@@ -434,6 +436,7 @@ function assignMap(layer, key, asset, encoding = layer.encoding) {
 }
 
 function layerList() {
+  refreshSynthesisButton();
   document.querySelector(".inspector > .params").hidden = !layers.length;
   const box = $("layers");
   box.replaceChildren();
@@ -525,63 +528,22 @@ function library() {
   new ResizeObserver(arrows).observe(box);
 }
 async function loadDemo() {
-  if (loading || !renderer) return;
-  lock(true);
-  status("Loading the harbor scene…");
-  const fresh = [];
-  try {
-    if (!assets.length) {
+  const names = { black: "Sky and clouds", red: "Boats", green: "Foreground foliage",
+    blue: "Distant hills", yellow: "Waterfront buildings", magenta: "Railing", cyan: "Harbor water" };
+  await loadExample("Harbor", "assets/reference.jpeg", "assets/harbor-case/", [], names);
+  if (!isDemo || $("scene-name").textContent !== "Harbor") return;
+  if (!assets.length) {
+    try {
       const result = await fetch("assets/samples.json");
+      if (!result.ok) throw Error();
       assets = await result.json();
       library();
+    } catch {
+      toast("Could not load the optional harbor asset library.");
+      return;
     }
-    const [bg, city, water, rail, leaves, depth, ref, normal] =
-      await Promise.all(
-        [
-          "backdrop",
-          "city",
-          "water",
-          "rail",
-          "leaves",
-          "depth",
-          "reference",
-          "normal",
-        ].map(sample),
-      );
-    fresh.push(
-      makeLayer(bg, 10),
-      makeLayer(city, 6.6, depth),
-      makeLayer(water, 5.45),
-      makeLayer(rail, 2.25),
-      makeLayer(leaves, 1.95),
-    );
-    fresh[1].normal = normal;
-    fresh[1].photo = ref;
-    fresh.forEach((l) => renderer.build(l));
-    clearScene();
-    layers = fresh;
-    selected = fresh[1];
-    reference = ref;
-    isDemo = true;
-    renderer.replaceLights([]);
-    releaseEstimates();
-    $("photo-file").value = "";
-    $("file-caption").textContent = "Harbor · example";
-    $("estimate-info").textContent = "Choose a photo to estimate a new scene.";
-    $("example-library").hidden = false;
-    sceneAspect = bg.width / bg.height;
-    $("scene-name").textContent = "Harbor scene";
-    reset(true);
-    setMode("scene");
-    layerList();
-    params();
-    status("");
-  } catch (e) {
-    fresh.forEach((l) => renderer.dispose(l));
-    status("Couldn’t load the sample. " + e.message);
-  } finally {
-    lock(false);
   }
+  if (isDemo && $("scene-name").textContent === "Harbor") $("example-library").hidden = false;
 }
 function fileHint(inputId, boxId, fallback) {
   $(boxId).querySelector("span").textContent =
@@ -642,6 +604,8 @@ $("import-form").onsubmit = async (e) => {
     if (fresh) {
       clearScene();
       reference = color;
+      sourceFrame = await photoFrame($("new-color").files[0], color.width, color.height);
+      renderer.halfHeight = sourceFrame.halfHeight;
       sceneAspect = color.width / color.height;
       $("scene-name").textContent = color.name;
       reset(true);
@@ -812,8 +776,28 @@ $("strength").oninput = (e) => {
 $("stack-gap").oninput = schedule;
 $("import").onclick = openImport;
 $("help").onclick = () => $("help-dialog").showModal();
-$("restore").onclick = loadMouse;
-$("harbor").onclick = loadDemo;
+const sceneChooser = $("scene-chooser");
+const photoInput = $("photo-file");
+let previousPickerFile = null;
+function openSceneChooser() {
+  if (loading || sceneChooser.open) return;
+  sceneChooser.returnValue = "";
+  sceneChooser.showModal();
+}
+$("open-scene").onclick = openSceneChooser;
+$("restore").onclick = () => sceneChooser.close("mouse");
+$("harbor").onclick = () => sceneChooser.close("harbor");
+$("scene-photo").onclick = () => {
+  previousPickerFile = photoInput.files[0] || null;
+  photoInput.click();
+};
+photoInput.addEventListener("cancel", () => { previousPickerFile = null; });
+sceneChooser.onclose = () => {
+  previousPickerFile = null;
+  const choice = sceneChooser.returnValue;
+  if (choice === "harbor") loadDemo();
+  else if (choice === "mouse" || (!choice && !layers.length && !pendingURL)) loadMouse();
+};
 $("cancel-import").onclick = () => $("import-dialog").close();
 document
   .querySelectorAll(".close")
@@ -866,7 +850,7 @@ for (const surface of [canvas, $("maps-canvas")]) {
       cam.y += dy;
     } else if (drag.pan) {
       const scale =
-        (0.9 * cam.focus) /
+        (2 * renderer.halfHeight * cam.focus) /
         (Math.max(1, surface.clientHeight) * cam.zoom * 0.85);
       cam.x -= dx * scale;
       cam.y += dy * scale;
@@ -874,8 +858,8 @@ for (const surface of [canvas, $("maps-canvas")]) {
       leavePreset();
       cam.yaw =
         mode === "maps"
-          ? cam.yaw + dx * 0.006
-          : clamp(cam.yaw + dx * 0.003, -1.25, 1.25);
+          ? cam.yaw - dx * 0.006
+          : clamp(cam.yaw - dx * 0.003, -1.25, 1.25);
       cam.pitch =
         mode === "maps"
           ? clamp(cam.pitch + dy * 0.005, 0.12, 1.35)
@@ -910,6 +894,88 @@ for (const surface of [canvas, $("maps-canvas")]) {
     schedule();
   };
 }
+function refreshSynthesisButton() {
+  const button = $("synthesize-view");
+  button.hidden = mode !== "scene";
+  button.disabled = loading || !reference || !layers.some(layer => layer.visible);
+}
+
+async function captureWarp(frame) {
+  const scale = Math.min(1, 2048 / Math.max(frame.width, frame.height));
+  const output = document.createElement("canvas");
+  output.width = Math.max(1, Math.round(frame.width * scale));
+  output.height = Math.max(1, Math.round(frame.height * scale));
+  const ctx = output.getContext("2d");
+  try {
+    renderer.draw(layers, "scene", sceneAspect, output);
+    ctx.drawImage(canvas, 0, 0);
+  } finally {
+    draw();
+  }
+  const pixels = ctx.getImageData(0, 0, output.width, output.height).data;
+  let visible = false;
+  for (let i = 3; i < pixels.length; i += 4) {
+    if (pixels[i]) { visible = true; break; }
+  }
+  if (!visible) throw Error("The captured view is empty. Move the camera or show a layer.");
+  const blob = await new Promise(resolve => output.toBlob(resolve, "image/png"));
+  if (!blob) throw Error("Could not capture the current view.");
+  return blob;
+}
+
+async function fitGeneratedPhoto(blob, frame, name) {
+  const photo = await createImageBitmap(blob);
+  try {
+    if (Math.abs(photo.width / photo.height / (frame.width / frame.height) - 1) > 0.01)
+      throw Error("The generated photo changed the source aspect ratio. Try synthesizing again.");
+    // Preserve the generated resolution, correcting only aspect-ratio rounding.
+    const scale = Math.min(photo.width / frame.width, photo.height / frame.height);
+    const surface = document.createElement("canvas");
+    surface.width = Math.max(1, Math.round(frame.width * scale));
+    surface.height = Math.max(1, Math.round(frame.height * scale));
+    if (photo.width !== surface.width || photo.height !== surface.height) {
+      surface.getContext("2d").drawImage(photo, 0, 0, surface.width, surface.height);
+      blob = await new Promise(resolve => surface.toBlob(resolve, "image/png"));
+      if (!blob) throw Error("Could not prepare the generated photo.");
+    }
+    return new File([blob], name + "-view.png", {type: "image/png"});
+  } finally {
+    photo.close();
+  }
+}
+
+$("synthesize-view").onclick = async () => {
+  if (loading || mode !== "scene" || !reference || !sourceFrame) return;
+  const key = $("session-key").value.trim();
+  if (hosted && !key) {
+    $("estimate-info").textContent = "Enter a Gemini API key to synthesize a view.";
+    $("session-key").focus();
+    return;
+  }
+  setAuto(false);
+  lock(true);
+  const frame = { ...sourceFrame };
+  try {
+    const warped = await captureWarp(frame);
+    liveMessage("Synthesizing a photo from the current view…");
+    $("estimate-info").textContent = "Generating a new photo, followed by instance masks, depth, normals and gloss.";
+    const result = await generateMap("view", warped, key);
+    const file = await fitGeneratedPhoto(result, frame, reference.name);
+    const transfer = new DataTransfer();
+    transfer.items.add(file);
+    $("photo-file").files = transfer.files;
+    $("photo-file").dispatchEvent(new Event("change"));
+    pendingFrame = frame;
+    await estimatePhoto(file);
+  } catch (error) {
+    liveMessage("");
+    $("estimate-info").textContent = error.message;
+    toast(error.message);
+  } finally {
+    lock(false);
+  }
+};
+
 $("export").onclick = () => {
   if (!renderer || (!layers.length && !pendingURL && !previewLayer)) return;
   const out = document.createElement("canvas"),
@@ -958,6 +1024,7 @@ canvas.addEventListener("webglcontextlost", (e) => {
 canvas.addEventListener("webglcontextrestored", () => {
   try {
     renderer = new Renderer(canvas);
+    if (sourceFrame) renderer.halfHeight = sourceFrame.halfHeight;
     setupLights($("lights"), renderer, schedule);
     layers.forEach((l) => {
       l.gpu = null;
@@ -1031,9 +1098,23 @@ function releaseEstimates() {
   completed = {};
 }
 $("photo-file").onchange = () => {
+  const file = photoInput.files[0];
+  if (sceneChooser.open) {
+    if (!file) {
+      // Some pickers report cancellation as an empty change event.
+      if (previousPickerFile) {
+        const files = new DataTransfer();
+        files.items.add(previousPickerFile);
+        photoInput.files = files.files;
+      }
+      previousPickerFile = null;
+      return;
+    }
+    sceneChooser.close("photo");
+  }
   releaseEstimates();
+  pendingFrame = null;
   clearPendingPhoto();
-  const file = $("photo-file").files[0];
   $("file-caption").textContent = file?.name || "No photo selected";
   if (file) {
     pendingURL = URL.createObjectURL(file);
@@ -1050,8 +1131,10 @@ $("photo-file").onchange = () => {
 };
 $("estimate").onsubmit = async (event) => {
   event.preventDefault();
-  const file = $("photo-file").files[0];
-  if (!file || loading || !renderer) return;
+  if (!loading) await estimatePhoto($("photo-file").files[0]);
+};
+async function estimatePhoto(file) {
+  if (!file || !renderer) return;
   lock(true);
   let color,
     objects = [],
@@ -1061,6 +1144,7 @@ $("estimate").onsubmit = async (event) => {
   };
   try {
     color = await upload(file);
+    color.frame = pendingFrame || await photoFrame(file, color.width, color.height);
     const modelPhoto = await modelInput(file, color.image);
     if (!pendingURL) pendingURL = URL.createObjectURL(file);
     status("");
@@ -1128,7 +1212,7 @@ $("estimate").onsubmit = async (event) => {
   } finally {
     lock(false);
   }
-};
+}
 function installEstimate(color, maps, objects, fresh, demo) {
   for (const obj of objects) {
     if (obj.map) obj.map.sharedCenter = 0.5;
@@ -1140,9 +1224,11 @@ function installEstimate(color, maps, objects, fresh, demo) {
   clearScene();
   layers = fresh;
   reference = color;
+  sourceFrame = color.frame;
+  renderer.halfHeight = sourceFrame.halfHeight;
   selected = fresh[1] || fresh[0];
   sceneAspect = color.width / color.height;
-  if (isDemo && !demo) renderer.replaceLights([]);
+  if (!demo && (isDemo || pendingFrame)) renderer.replaceLights([]);
   isDemo = demo;
   $("scene-name").textContent = color.name;
   $("example-library").hidden = true;
@@ -1180,37 +1266,51 @@ function installEstimate(color, maps, objects, fresh, demo) {
   $("estimate-results").hidden = false;
 }
 
-async function loadMouse() {
+function loadMouse() {
+  return loadExample("Lantern mouse", "assets/mouse/photo.jpg", "assets/mouse/", mouseLights);
+}
+async function loadExample(title, photo, folder, lights, regionNames = {}) {
   if (loading || !renderer) return;
   lock(true);
-  status("Loading the mouse and its material maps…");
+  status("Loading " + title + " and its material maps…");
   const fresh = [];
   let objects = [];
   try {
-    const load = async (name, title) => {
-      const file = "assets/mouse/" + name;
+    const load = async (file, title) => {
+      const name = file.split("/").pop();
       const image = await decode(file);
       return { name: title, filename: name, file, thumb: file, image,
         width: image.naturalWidth, height: image.naturalHeight };
     };
     const [color, ...assets] = await Promise.all([
-      load("photo.jpg", "Lantern mouse"),
-      ...Object.entries(stages).map(([key, title]) => load(key + ".png", title)),
+      load(photo, title),
+      ...Object.entries(stages).map(([key, title]) => load(folder + key + ".png", title)),
     ]);
+    color.frame = await photoFrame(await (await fetch(photo)).blob(), color.width, color.height);
     const maps = Object.fromEntries(Object.keys(stages).map((key, i) => [key, assets[i]]));
     objects = await splitObjects(color, maps.segment, maps);
+    for (const obj of objects) {
+      if (regionNames[obj.maskColor]) obj.name = regionNames[obj.maskColor];
+    }
     installEstimate(color, maps, objects, fresh, true);
+    const buildings = fresh.find(layer => layer.name === "Waterfront buildings");
+    if (buildings) {
+      selected = buildings;
+      layerList();
+      params();
+    }
     releaseEstimates();
     $("photo-file").value = "";
-    $("file-caption").textContent = "Lantern mouse · example";
-    $("estimate-info").textContent = "Mouse example · " + layers.length + " layers. Move a light or choose a photo to estimate a new scene.";
-    renderer.replaceLights(mouseLights);
+    pendingFrame = null;
+    $("file-caption").textContent = title + " · example";
+    $("estimate-info").textContent = title + " · " + layers.length + " layers. Move a light or choose a photo to estimate a new scene.";
+    renderer.replaceLights(lights);
   } catch (err) {
     if (layers !== fresh) {
       fresh.forEach(layer => renderer.dispose(layer));
       objects.forEach(obj => [obj.color, obj.map, obj.normal, obj.gloss].forEach(release));
     }
-    status("Couldn’t load the mouse example. " + err.message);
+    status("Couldn’t load " + title + ". " + err.message);
   } finally {
     lock(false);
   }
@@ -1225,6 +1325,7 @@ const mouseLights = [
 async function start() {
   try {
     renderer = new Renderer(canvas);
+    if (sourceFrame) renderer.halfHeight = sourceFrame.halfHeight;
     setupLights($("lights"), renderer, schedule);
     setMode("scene");
     $("lights").addEventListener("click", () => {
@@ -1233,7 +1334,7 @@ async function start() {
     new ResizeObserver(schedule).observe(canvas);
     layerList();
     if (hosted) $("session-key").placeholder = "Enter your Gemini API key";
-    await loadMouse();
+    openSceneChooser();
   } catch (e) {
     lock(true);
     status(e.message);
