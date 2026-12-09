@@ -1,0 +1,462 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="theme-color" content="#131516" />
+    <title>Parallax Lab</title>
+    <link
+      rel="icon"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23ffab76'/%3E%3Cpath d='m5 13 11-6 11 6-11 6zm0 5 11 6 11-6' fill='none' stroke='%23221d18' stroke-width='2'/%3E%3C/svg%3E"
+    />
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <header class="appbar">
+      <div class="brand">
+        <span class="logo"><i data-icon="layers"></i></span
+        ><strong>Parallax Lab</strong>
+      </div>
+      <div class="app-actions">
+        <span class="local"><b></b> Local workspace</span
+        ><span class="vline"></span
+        ><button class="plain" id="help">
+          <i data-icon="help"></i><span>Help</span>
+        </button>
+      </div>
+    </header>
+    <main>
+      <div class="scene-title">
+        <div>
+          <div class="project-type"><i data-icon="cube"></i> 3D scene</div>
+          <h1 id="scene-name">Photo relighting</h1>
+        </div>
+        <div class="title-actions">
+          <button id="restore" class="btn">
+            <i data-icon="reset"></i>Mouse example</button
+          ><button id="harbor" class="btn">Harbor example</button><button id="import" class="btn">
+            <i data-icon="plus"></i>Import layer
+          </button>
+        </div>
+      </div>
+      <form id="estimate" class="panel estimate">
+        <label class="source-pick"
+          ><span>Source photo</span
+          ><span class="file-choice"
+            ><b>Choose photo</b>
+            <span id="file-caption">No photo selected</span></span
+          ><input
+            id="photo-file"
+            type="file"
+            accept="image/png,image/jpeg,image/webp"
+            required /></label
+        ><label class="source-key"
+          ><span>Gemini API Key</span
+          ><input
+            id="session-key"
+            type="password"
+            autocomplete="off"
+            spellcheck="false"
+            placeholder="Leave blank to use local key" /></label
+        ><button id="run-estimate" class="btn primary">Estimate</button>
+        <p id="estimate-info" role="status">
+          Nano Banana 3 · 2K · Medium thinking. Estimate sends four requests for
+          segmentation, depth, normals and gloss.
+        </p>
+      </form>
+      <div class="workspace">
+        <section class="viewer panel" aria-label="Scene preview">
+          <div class="panel-head">
+            <h2><i data-icon="viewport"></i>Live preview</h2>
+            <div class="segments" aria-label="Preview mode">
+              <button data-mode="reference">Original</button>
+              <button data-mode="maps">Map stack</button>
+              <button data-mode="depth">Depth cloud</button>
+              <button class="active" data-mode="scene">Composite</button>
+            </div>
+          </div>
+          <div class="stage" id="stage">
+            <canvas
+              id="canvas"
+              aria-label="3D scene. Drag to rotate and scroll to zoom."
+              tabindex="0"
+            ></canvas
+            ><canvas
+              id="maps-canvas"
+              tabindex="0"
+              aria-label="Map stack. Drag to rotate."
+              hidden
+            ></canvas
+            ><img id="reference-view" alt="Original photo" hidden /><span
+              class="stage-meta"
+              ><b></b><span id="camera-name">Perspective camera</span></span
+            >
+            <div
+              id="view-presets"
+              class="view-presets"
+              role="group"
+              aria-label="Camera views"
+            >
+              <button type="button" data-view="front">Front</button>
+              <button type="button" data-view="top">Top</button>
+              <button type="button" data-view="side">Side</button>
+              <button type="button" data-view="orbit">Orbit</button>
+            </div>
+            <div class="axis" id="axis" aria-hidden="true">
+              <svg viewBox="0 0 62 56">
+                <g stroke-width="1.7" fill="none">
+                  <path id="ax-x" stroke="#f39378" />
+                  <path id="ax-y" stroke="#a1c39b" />
+                  <path id="ax-z" stroke="#83b5d4" />
+                </g>
+                <g font-size="9" font-family="monospace">
+                  <text id="tx-x" fill="#f39378">X</text>
+                  <text id="tx-y" fill="#a1c39b">Y</text>
+                  <text id="tx-z" fill="#83b5d4">Z</text>
+                </g>
+              </svg>
+            </div>
+            <img id="pending-photo" alt="Selected photo" hidden />
+            <div id="empty-cloud" class="stage-status" hidden>
+              No depth points are visible. Add a depth map or show its layer.
+            </div>
+            <div id="stage-status" class="stage-status" role="status">
+              Choose a photo to start.
+            </div>
+          </div>
+          <div class="viewer-footer">
+            <div class="view-tools">
+              <button id="play" class="plain">
+                <i data-icon="play"></i><span>Auto orbit</span></button
+              ><button
+                id="home"
+                class="square"
+                title="Reset camera"
+                aria-label="Reset camera"
+              >
+                <i data-icon="focus"></i></button
+              ><span class="vline"></span
+              ><button
+                id="zoom-out"
+                class="square"
+                title="Zoom out"
+                aria-label="Zoom out"
+              >
+                <i data-icon="minus"></i></button
+              ><output id="zoom-readout">100%</output
+              ><button
+                id="zoom-in"
+                class="square"
+                title="Zoom in"
+                aria-label="Zoom in"
+              >
+                <i data-icon="plus"></i>
+              </button>
+            </div>
+            <label id="gap-control" hidden
+              >Layer spacing
+              <input
+                id="stack-gap"
+                type="range"
+                min="0"
+                max="100"
+                value="60" /></label
+            ><button id="export" class="plain">
+              <i data-icon="download"></i><span>Save view</span>
+            </button>
+          </div>
+        </section>
+        <aside class="inspector panel">
+          <div class="panel-head">
+            <h2><i data-icon="stack"></i>Scene layers</h2>
+            <span id="count" class="count"></span>
+          </div>
+          <div id="layers" class="layers"></div>
+          <div class="params">
+            <div class="param-head">
+              <h2><i data-icon="tune"></i>Layer settings</h2>
+              <span id="active-layer"></span>
+            </div>
+            <div id="geometry-distance">
+              <div class="field-title">
+                <label for="distance">Layer distance</label
+                ><output id="distance-o"></output>
+              </div>
+              <input
+                id="distance"
+                type="range"
+                min="1"
+                max="12"
+                value="4"
+                step="0.05"
+              />
+            </div>
+            <div class="depth-label">
+              <label for="depth-file">Depth map</label
+              ><button id="depth-file" class="link-btn">Choose file</button
+              ><input
+                id="depth-input"
+                type="file"
+                accept="image/png,image/jpeg,image/webp"
+                hidden
+              />
+            </div>
+            <div id="map-chip" class="map-chip"></div>
+            <div id="depth-options">
+              <div class="field-title">
+                <label for="strength">Depth strength</label
+                ><output id="strength-o"></output>
+              </div>
+              <input
+                id="strength"
+                type="range"
+                min="0"
+                max="1.5"
+                step="0.01"
+                value="0.55"
+              /><select id="encoding" aria-label="Depth encoding"></select>
+            </div>
+            <div id="material-options" hidden>
+              <div class="depth-label">
+                <label for="normal-input">Normal map</label
+                ><button id="normal-file" class="link-btn">Choose file</button
+                ><input
+                  type="file"
+                  id="normal-input"
+                  accept="image/png,image/jpeg,image/webp"
+                  hidden
+                />
+              </div>
+              <div id="normal-chip" class="map-chip"></div>
+              <div class="depth-label">
+                <label for="gloss-input">Gloss map</label
+                ><button id="gloss-file" class="link-btn">Choose file</button
+                ><input
+                  type="file"
+                  id="gloss-input"
+                  accept="image/png,image/jpeg,image/webp"
+                  hidden
+                />
+              </div>
+              <div id="gloss-chip" class="map-chip"></div>
+              <button class="btn" id="generate">
+                <i data-icon="layers"></i>Generate maps
+              </button>
+            </div>
+          </div>
+          <section id="lights" class="params"></section>
+        </aside>
+        <section id="estimate-results" class="library panel" hidden>
+          <div class="panel-head"><h2>Full-image estimates</h2></div>
+          <div class="cards" id="result-cards"></div>
+        </section>
+        <section id="example-library" class="library panel" hidden>
+          <div class="panel-head">
+            <h2>
+              <i data-icon="images"></i>Example assets<span class="count"
+                >8</span
+              >
+            </h2>
+            <div class="library-ctrl">
+              <span class="folder-name">nanobanana3test</span
+              ><button
+                id="prev"
+                class="square"
+                title="Previous assets"
+                aria-label="Previous assets"
+              >
+                <i data-icon="left"></i></button
+              ><button
+                id="next"
+                class="square"
+                title="Next assets"
+                aria-label="Next assets"
+              >
+                <i data-icon="right"></i>
+              </button>
+            </div>
+          </div>
+          <div class="cards" id="assets"></div>
+        </section>
+      </div>
+      <footer class="page-foot">
+        <span
+          ><i data-icon="mouse"></i>Drag to rotate<span class="dot">·</span
+          >Shift + drag to pan<span class="dot">·</span>Scroll to zoom</span
+        ><span id="scene-info"></span>
+      </footer>
+    </main>
+    <dialog id="import-dialog">
+      <form id="import-form">
+        <div class="modal-head">
+          <h2>Import layer</h2>
+          <button type="button" class="square close" aria-label="Close">
+            <i data-icon="x"></i>
+          </button>
+        </div>
+        <label class="filebox" id="color-box"
+          ><i data-icon="upload"></i
+          ><strong>Color image <small>Required</small></strong
+          ><span>RGBA PNG, JPEG or WebP</span
+          ><input
+            id="new-color"
+            required
+            type="file"
+            accept="image/png,image/jpeg,image/webp"
+        /></label>
+        <label class="filebox" id="depth-box"
+          ><i data-icon="image"></i
+          ><strong>Depth map <small>Optional</small></strong
+          ><span>Match the color image framing. Resolution can differ.</span
+          ><input
+            id="new-depth"
+            type="file"
+            accept="image/png,image/jpeg,image/webp"
+        /></label>
+        <label class="filebox" id="normal-box"
+          ><i data-icon="image"></i
+          ><strong>Normal map <small>Optional</small></strong
+          ><span>Match the color image framing.</span
+          ><input
+            type="file"
+            id="new-normal"
+            accept="image/png,image/jpeg,image/webp" /></label
+        ><label class="filebox" id="gloss-box"
+          ><i data-icon="image"></i
+          ><strong>Gloss map <small>Optional</small></strong
+          ><span>Match the color image framing.</span
+          ><input
+            type="file"
+            id="new-gloss"
+            accept="image/png,image/jpeg,image/webp"
+        /></label>
+        <label class="dialog-field"
+          >Depth encoding<select id="new-encoding"></select></label
+        ><label class="dialog-field"
+          >Destination<select id="destination">
+            <option value="new">New scene</option>
+            <option value="append">Add to current scene</option>
+          </select></label
+        >
+        <p id="import-error" role="alert"></p>
+        <div class="modal-actions">
+          <button class="btn" type="button" id="cancel-import">Cancel</button
+          ><button class="btn primary" id="apply-import">Load layer</button>
+        </div>
+      </form>
+    </dialog>
+    <dialog id="generate-dialog">
+      <form id="generate-form">
+        <div class="modal-head">
+          <h2>Generate maps with Nano Banana 3</h2>
+          <button
+            id="close-generation"
+            type="button"
+            class="square close"
+            aria-label="Close"
+          >
+            <i data-icon="x"></i>
+          </button>
+        </div>
+        <p id="generate-source"></p>
+        <p>
+          Each selected map uses one Google API request billed to your account.
+          Completed maps appear on the current layer and can be downloaded as
+          PNG files.
+        </p>
+        <div class="generate-types">
+          <label
+            ><input type="checkbox" value="map" />Depth (white is near)</label
+          ><label
+            ><input type="checkbox" value="normal" />Camera-space normals</label
+          ><label><input type="checkbox" value="gloss" />Gloss</label>
+        </div>
+        <p id="generate-status" role="status"></p>
+        <div class="modal-actions">
+          <button type="submit" class="btn primary" id="run-generation">
+            Send image and generate
+          </button>
+        </div>
+      </form>
+    </dialog>
+    <dialog id="asset-dialog">
+      <div class="modal-head">
+        <h2 id="asset-name"></h2>
+        <button class="square close" aria-label="Close">
+          <i data-icon="x"></i>
+        </button>
+      </div>
+      <div class="asset-img"><img id="asset-large" alt="" /></div>
+      <p id="asset-info"></p>
+      <p class="filename" id="asset-filename"></p>
+    </dialog>
+    <dialog id="help-dialog">
+      <div class="modal-head">
+        <h2>Help</h2>
+        <button class="square close" aria-label="Close">
+          <i data-icon="x"></i>
+        </button>
+      </div>
+      <h3>Estimate a scene from a photo</h3>
+      <p>
+        Choose a photo and select Estimate. You can enter a Gemini API key here
+        or use the key stored on this computer. Nano Banana 3 receives four
+        requests for segmentation, depth, surface normals and gloss. Each
+        visible object gets its own color layer and matching maps. In Composite,
+        add point lights to test their positions, colors and intensities.
+      </p>
+      <h3>Inspect the scene</h3>
+      <p>
+        Drag to rotate, hold Shift and drag to pan, or scroll to zoom. Auto
+        orbit moves the camera continuously. Original shows the source photo, or
+        the first color image in an imported scene.
+      </p>
+      <h3>Color, transparency and depth</h3>
+      <p>
+        Import a color image and an aligned depth map. The alpha channel in an
+        RGBA image controls its opacity. A color-only layer sits at a fixed
+        distance. Layer distance positions the layer, and Depth strength sets
+        its internal depth variation. A layer with depth renders as points.
+        Moving the camera can reveal gaps between them. Depth cloud displays
+        those points with nearby surfaces brighter than distant ones.
+      </p>
+      <h3>Map stack</h3>
+      <p>
+        Select a layer to inspect its color, normal, depth and gloss maps. Drag
+        to rotate the stack and adjust Layer spacing to separate the sheets. A
+        dashed outline marks a missing map. The harbor example pairs the
+        original photo with depth and normals for the buildings.
+      </p>
+      <h3>Test Nano Banana 3</h3>
+      <p>
+        Nano Banana 3 supports transparent PNGs and layered outputs. Google's
+        visual perception example also generates monocular depth using a
+        specific RGB encoding. Match the depth encoding to the prompt used to
+        generate the map. For grayscale depth, choose whether white means near
+        or far. Local imports and previews stay on this computer. Estimate and
+        Generate maps send the selected image to Google.
+      </p>
+      <p>
+        The harbor example treats white as near. Its grayscale depth map has no
+        camera calibration or measured scale. RGB metric mode aligns the median
+        depth to the layer distance. Changing the viewpoint can expose areas
+        outside the original photo.
+      </p>
+      <div class="source-links">
+        <a
+          href="https://docs.cloud.google.com/gemini/platform/models/gemini/nano-banana-3"
+          target="_blank"
+          rel="noreferrer"
+          >Google model guide ↗</a
+        ><a
+          href="https://github.com/google-gemini/cookbook/blob/main/quickstarts/Promptable_visual_perception.ipynb"
+          target="_blank"
+          rel="noreferrer"
+          >Depth encoding example ↗</a
+        >
+      </div>
+    </dialog>
+    <div id="toast" role="status" hidden></div>
+    <script type="module" src="app.js"></script>
+  </body>
+</html>

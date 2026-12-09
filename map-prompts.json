@@ -1,0 +1,6 @@
+{
+  "map": "Estimate relative inverse depth of the first visible surface at each pixel. Use neutral grayscale: nearest is white and farthest is black. Ignore illumination, texture, shadows, and highlights. Keep occlusion boundaries sharp.",
+  "normal": "Estimate camera-space surface normals per pixel, including fine surface orientation. Camera axes: x right, y up, z toward the camera. RGB encodes ((1-nx)/2,(1+ny)/2,(1+nz)/2). A front-facing normal is RGB(128,128,255). Ignore illumination and albedo.",
+  "gloss": "Estimate the visible materials' glossiness (smoothness, one minus roughness) as a grayscale material map. Polished mirror-like surfaces are white, very rough matte materials black. Estimate material properties independently of observed highlight brightness or albedo.",
+  "segment": "Segment at most seven distinct, prominent, independently movable object instances. Give each instance exactly one unique, solid label color from this palette: #FF0000, #00FF00, #0000FF, #FFFF00, #00FFFF, #FF00FF, #FFFFFF. Use opaque black #000000 for the background, transparent input pixels, and all other objects. Outline each visible silhouette accurately, including its holes and occlusions. Use crisp edges without anti-aliasing, gradients, outlines, shadows or source texture."
+}

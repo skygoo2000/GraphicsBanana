@@ -1,0 +1,124 @@
+[
+  {
+    "id": "backdrop",
+    "name": "Mountain backdrop",
+    "role": "Background",
+    "file": "assets/backdrop.jpg",
+    "thumb": "assets/backdrop-thumb.webp",
+    "width": 2336,
+    "height": 1752,
+    "sha256": "f6c61063ed7bb8f449454c543f8179bfff87e8f164af47b5b6d47ef985e1edf7",
+    "original": "Generated Image December 09, 2026 - 2_25PM.jpg",
+    "duplicates": [
+      "Generated Image December 09, 2026 - 2_25PM.jpg",
+      "Generated Image December 09, 2026 - 2_25PM_副本.jpg"
+    ]
+  },
+  {
+    "id": "city",
+    "name": "Harbor buildings",
+    "role": "RGBA",
+    "file": "assets/city.png",
+    "thumb": "assets/city-thumb.webp",
+    "width": 2336,
+    "height": 1752,
+    "sha256": "975507a404c15b965ec90ee7c96a8012c7924d6faade1176cc5388396bdcb958",
+    "original": "Generated Image December 09, 2026 - 2_21PM (3).png",
+    "duplicates": [
+      "Generated Image December 09, 2026 - 2_21PM (3).png",
+      "Generated Image December 09, 2026 - 2_21PM (3)_副本.png"
+    ]
+  },
+  {
+    "id": "water",
+    "name": "Water and boats",
+    "role": "RGBA",
+    "file": "assets/water.png",
+    "thumb": "assets/water-thumb.webp",
+    "width": 2336,
+    "height": 1752,
+    "sha256": "441578ee77c0c0c9e5d1ca3c81554c927ead700ba8bc6d3b739d3e19b8437665",
+    "original": "Generated Image December 09, 2026 - 2_21PM.png",
+    "duplicates": [
+      "Generated Image December 09, 2026 - 2_21PM (4).png",
+      "Generated Image December 09, 2026 - 2_21PM (4)_副本.png",
+      "Generated Image December 09, 2026 - 2_21PM.png",
+      "Generated Image December 09, 2026 - 2_21PM_副本.png"
+    ]
+  },
+  {
+    "id": "rail",
+    "name": "Railing",
+    "role": "RGBA",
+    "file": "assets/rail.png",
+    "thumb": "assets/rail-thumb.webp",
+    "width": 2336,
+    "height": 1752,
+    "sha256": "d697e22c27cc93d18ac56e1ec4b8ad0309c9fd73b02afd588a3221894d91fc95",
+    "original": "Generated Image December 09, 2026 - 2_21PM (2).png",
+    "duplicates": [
+      "Generated Image December 09, 2026 - 2_21PM (2).png",
+      "Generated Image December 09, 2026 - 2_21PM (2)_副本.png"
+    ]
+  },
+  {
+    "id": "leaves",
+    "name": "Foreground foliage",
+    "role": "RGBA",
+    "file": "assets/leaves.png",
+    "thumb": "assets/leaves-thumb.webp",
+    "width": 2336,
+    "height": 1752,
+    "sha256": "2657e7853cf2c0b7dff70438578d122627c035e4e3903953ddf109a857de0030",
+    "original": "Generated Image December 09, 2026 - 2_21PM (1).png",
+    "duplicates": [
+      "Generated Image December 09, 2026 - 2_21PM (1).png",
+      "Generated Image December 09, 2026 - 2_21PM (1)_副本.png"
+    ]
+  },
+  {
+    "id": "depth",
+    "name": "Building depth",
+    "role": "Depth",
+    "file": "assets/depth.png",
+    "thumb": "assets/depth-thumb.webp",
+    "width": 1152,
+    "height": 864,
+    "sha256": "5025341013c469e83112d44163e8578f06920b67f02cc7f8e77d1ff48f77ee89",
+    "original": "Generated Image December 09, 2026 - 2_23PM.png",
+    "duplicates": [
+      "Generated Image December 09, 2026 - 2_23PM.png",
+      "Generated Image December 09, 2026 - 2_23PM_副本.png"
+    ]
+  },
+  {
+    "id": "normal",
+    "name": "Building normals",
+    "role": "Normals",
+    "file": "assets/normal.png",
+    "thumb": "assets/normal-thumb.webp",
+    "width": 1152,
+    "height": 864,
+    "sha256": "ff531c2fc283a5cc7de96fd5b9d7c4db1cc54d4a243ba461da0f2887eccb2494",
+    "original": "Generated Image December 09, 2026 - 2_23PM (1).png",
+    "duplicates": [
+      "Generated Image December 09, 2026 - 2_23PM (1).png",
+      "Generated Image December 09, 2026 - 2_23PM (1)_副本.png"
+    ]
+  },
+  {
+    "id": "reference",
+    "name": "Original harbor photo",
+    "role": "Reference",
+    "file": "assets/reference.jpeg",
+    "thumb": "assets/reference-thumb.webp",
+    "width": 1280,
+    "height": 960,
+    "sha256": "44fad73ab396026257f700f23950ed5aba65d667c1898f051bbe1fcc5739dc21",
+    "original": "IMG_4996.jpeg",
+    "duplicates": [
+      "IMG_4996.jpeg",
+      "IMG_4996_副本.jpeg"
+    ]
+  }
+]
